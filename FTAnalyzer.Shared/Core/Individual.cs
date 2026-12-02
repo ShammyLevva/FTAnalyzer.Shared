@@ -1202,10 +1202,7 @@ namespace FTAnalyzer
         {
             FactLocation loc = fact.Location;
             if (loc is not null && !Locations.ContainsLocation(loc))
-            {
                 Locations.Add(loc);
-                loc.AddIndividual(this);
-            }
         }
 
         public Fact? GetPreferredFact(string factType) => preferredFacts.TryGetValue(factType, out Fact? value) ? value : Facts.FirstOrDefault(f => f.FactType == factType);

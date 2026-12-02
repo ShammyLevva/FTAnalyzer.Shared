@@ -6,7 +6,6 @@ using FTAnalyzer.Properties;
 using FTAnalyzer.Utilities;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 #if __PC__
 using FTAnalyzer.Graphics;
@@ -70,15 +69,13 @@ namespace FTAnalyzer
 #if __PC__
         public GeoResponse.CResult.CGeometry.CViewPort ViewPort { get; set; }
 #endif
-        // ConcurrentDictionary, not Dictionary: UNKNOWN_LOCATION/BLANK_LOCATION/TEMP below are
-        // process-wide static singletons (every individual in every tree, on every Blazor circuit,
-        // gets a name Fact located at BLANK_LOCATION - see Individual's constructor), so this
-        // instance's own dictionary is genuinely shared across concurrent circuits for those three
-        // locations. A plain Dictionary corrupted under that concurrent AddIndividual traffic
-        // whenever multiple users' GEDCOMs loaded at once (e.g. right after a deploy, when every
-        // active circuit reconnects and auto-restores simultaneously) - see the 2026-07-10 incident
-        // for the same class of bug in a different static dictionary.
-        readonly ConcurrentDictionary<string, Individual> individuals;
+        // A location deliberately holds no references to the individuals at it (there used to be an
+        // individuals dictionary, filled from Individual.AddLocation, that nothing ever read).
+        // UNKNOWN_LOCATION/BLANK_LOCATION/TEMP below are process-wide static singletons, and every
+        // individual gets a name Fact at BLANK_LOCATION, so on the web app that dictionary tied every
+        // tree ever loaded to a static field: no tree was freed after its session ended, and the
+        // server ran out of memory (2026-12-02). Individuals at a location are found from the tree
+        // instead (FamilyTree.GetIndividualsAtLocation).
         readonly string[] _Parts;
         bool _created;
 
@@ -382,7 +379,6 @@ namespace FTAnalyzer
             AddressNoNumerics = string.Empty;
             PlaceNoNumerics = string.Empty;
             FuzzyNoParishMatch = string.Empty;
-            individuals = new();
             Latitude = 0;
             Longitude = 0;
             LatitudeM = 0;
@@ -1333,27 +1329,6 @@ namespace FTAnalyzer
                 location.Insert(0, fixNumerics ? PlaceNumeric : Place + ", ");
             FactLocation newLocation = GetLocation(location.ToString());
             return newLocation;
-        }
-
-        public void AddIndividual(Individual ind)
-        {
-            // TryAdd is atomic (check-and-insert in one step) - the previous ContainsKey-then-Add
-            // was a classic TOCTOU race even before considering thread-safety of the collection itself.
-            if (ind is not null)
-                individuals.TryAdd(ind.IndividualID, ind);
-        }
-
-        public IList<string> Surnames
-        {
-            get
-            {
-                HashSet<string> names = [];
-                foreach (Individual i in individuals.Values)
-                    names.Add(i.Surname);
-                List<string> result = [.. names];
-                result.Sort();
-                return result;
-            }
         }
 
         public bool SupportedLocation(int level) => Countries.IsCensusCountry(Country) && level == COUNTRY;
